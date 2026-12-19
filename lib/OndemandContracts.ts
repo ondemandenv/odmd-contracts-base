@@ -285,6 +285,16 @@ export abstract class OndemandContracts<
     }
 
     /**
+     * Pure lookup by buildId + revPathPart — no git branch/tag check (getTargetEnver warns/throws
+     * based on the local checkout, which is wrong for callers resolving a producer from another repo).
+     */
+    getEnver(buildId: string, enverRef: string): AnyOdmdEnVer | undefined {
+        return this.odmdBuilds
+            .find(b => b.buildId === buildId)
+            ?.envers.find(e => e.targetRevision.toPathPartStr() === enverRef)
+    }
+
+    /**
      *
      * @param s  `${OdmdCrossRefConsumer.OdmdRef_prefix}\${${this.node.path}}`
      * @param s  "OdmdRefConsumer: ${a/b/c}"

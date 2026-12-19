@@ -963,9 +963,9 @@ getRevStackNames(): Array<string> {
 
 ### Enver IAM role names
 
-`OdmdEnver` computes four IAM role identities (`lib/model/odmd-enver.ts`). These getters are names only — this package does not create the roles. The platform control plane creates them with these names; callers assume them via the `Arn` getters.
+`OdmdEnver` computes five IAM role identities (`lib/model/odmd-enver.ts`). These getters are names only — this package does not create the roles. The platform control plane creates them with these names; callers assume them via the `Arn` getters.
 
-Path for all four is `/${buildId}/`. The role name is `${buildId}-${targetAWSRegion}${targetAWSAccountID}-<suffix>`. The 64-character IAM limit applies to the name, not the path.
+Path for all five is `/${buildId}/`. The role name is `${buildId}-${targetAWSRegion}${targetAWSAccountID}-<suffix>`. The 64-character IAM limit applies to the name, not the path.
 
 | Prefix | Account | Suffix | What it is |
 |---|---|---|---|
@@ -973,8 +973,19 @@ Path for all four is `/${buildId}/`. The role name is `${buildId}-${targetAWSReg
 | `centralRole` | center (`contracts.accounts.central`) | `-centerRole` | Cross-account write into the center account (share SSM, producer artifacts) |
 | `bdRoRole` | workspace | `-bdRoRole` | Read this enver in the workspace account without holding `buildRole` |
 | `ctRoRole` | center | `-ctRoRole` | Read what `centralRole` writes, without holding `centralRole` |
+| `requestRole` | center | `-reqRole` | Send a request to the queues of the producers this enver declares as consumers |
 
-Each prefix has `Name`, `Path`, and `Arn` getters (`buildRoleArn`, `bdRoRoleArn`, `centralRoleArn`, `ctRoRoleArn`).
+Each prefix has `Name`, `Path`, and `Arn` getters (`buildRoleArn`, `bdRoRoleArn`, `centralRoleArn`, `ctRoRoleArn`, `requestRoleArn`). The role name is guarded at synth against the 64-char IAM limit.
+
+### Request channel (`gh-actions#35`)
+
+Every enver has a request queue in the center account, in its own region. `OdmdEnver` exposes pure getters so both the platform and consumers derive the same queue:
+
+- `requestQueueName` — `odmd-req-${buildId}-${revPathPart}` with `.` (and any non `[A-Za-z0-9_-]`) replaced by `-`; throws at synth if longer than 76 chars (SQS max 80 minus the `-dlq` suffix).
+- `requestQueueArn` / `requestQueueUrl` — use `targetAWSRegion` and `owner.contracts.accounts.central`.
+- `requestRoleName` / `requestRolePath` / `requestRoleArn` — the per-build role assumed by `bdRoRole` to call `sqs:SendMessage`; its inline policy lists only the queues of the producers the build's envers declare as consumers.
+
+The producer's stack creates the queue, DLQ, event source mapping and `requestRole`. A consumer resolves the producer enver via `OndemandContracts.getEnver(buildId, revPathPart)` (pure lookup; no git check) and uses `producer.requestQueueUrl`. The Rust judge Lambda maps queue name → rev through its `requestQueues` env map, because SQS names lose `.` and the judge only receives the queue ARN.
 
 `bdRoRole` is assumed directly in the workspace account. `ctRoRole` is assumed from `bdRoRole`, not from `buildRole`. Permissions live on the roles the control plane creates, not on these getters.
 

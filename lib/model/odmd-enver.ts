@@ -96,6 +96,14 @@ export interface IOdmdEnver extends IConstruct {
     readonly ctRoRolePath: string
     readonly ctRoRoleArn: string
 
+    readonly requestQueueName: string
+    readonly requestQueueArn: string
+    readonly requestQueueUrl: string
+
+    readonly requestRoleName: string
+    readonly requestRolePath: string
+    readonly requestRoleArn: string
+
     /*
     static local ssm param path to get the s3 object prefix for cdk app to upload artifacts with buildRole
     typical usage: app/service has a schema to share thru producer/consumer model:
@@ -251,6 +259,47 @@ export abstract class OdmdEnver<T extends OdmdBuild<OdmdEnver<T>>> extends Const
 
     public get ctRoRoleArn(): string {
         return `arn:aws:iam::${this.owner.contracts.accounts.central}:role${this.ctRoRolePath}${this.ctRoRoleName}`;
+    }
+
+    /**
+     * The request channel (gh-actions#35): one SQS queue per enver, in the center account, in the enver's
+     * region. Pure functions of the enver so the producer's stack and any consumer (from contractsLib)
+     * derive the same queue without an address book or a cross-stack reference.
+     */
+    public get requestQueueName(): string {
+        const rev = this.targetRevision.toPathPartStr().replace(/[^A-Za-z0-9_-]/g, '-');
+        const name = `odmd-req-${this.owner.buildId}-${rev}`;
+        // 80 is the SQS limit; 4 are reserved for the DLQ's "-dlq" suffix.
+        if (name.length > 76) {
+            throw new Error(`request queue name too long (${name.length} > 76): ${name}`);
+        }
+        return name;
+    }
+
+    public get requestQueueArn(): string {
+        return `arn:aws:sqs:${this.targetAWSRegion}:${this.owner.contracts.accounts.central}:${this.requestQueueName}`;
+    }
+
+    public get requestQueueUrl(): string {
+        return `https://sqs.${this.targetAWSRegion}.amazonaws.com/${this.owner.contracts.accounts.central}/${this.requestQueueName}`;
+    }
+
+    /** Mirrors `ctRoRoleName`/`ctRoRolePath`; this role is the write sibling of the read-only `ctRoRole`. */
+    public get requestRoleName(): string {
+        const name = `${this.owner.buildId}-${this.targetAWSRegion}${this.targetAWSAccountID}-reqRole`;
+        // IAM caps the role name (not the path) at 64 chars; fail at synth, not at deploy.
+        if (name.length > 64) {
+            throw new Error(`request role name too long (${name.length} > 64): ${name}`);
+        }
+        return name;
+    }
+
+    public get requestRolePath(): string {
+        return `/${this.owner.buildId}/`;
+    }
+
+    public get requestRoleArn(): string {
+        return `arn:aws:iam::${this.owner.contracts.accounts.central}:role${this.requestRolePath}${this.requestRoleName}`;
     }
 
     public get artifactPrefixSsm(): string {
